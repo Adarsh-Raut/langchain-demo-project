@@ -33,7 +33,7 @@ jupyter lab                        # opens the notebook interface in your browse
 | 4 | Human-in-the-loop | Pausing the agent so a person can approve an action | `04_human_in_the_loop.ipynb` |
 | 5 | Sub-agents | One agent that hands tasks to other agents | `05_sub_agents.ipynb` |
 | 6 | Context | Giving the agent files and user details | `06_context.ipynb` |
-| 7 | Final project | The stock advisor, run from the terminal | `stock_advisor/` |
+| 7 | Final project | The stock advisor, run from the terminal | `run.py` |
 
 ---
 
@@ -493,6 +493,101 @@ In the notebook the message count climbed to 6, dropped to 4 when the summary re
 2. Add `Do not suggest: Microsoft` to the rules and ask about Microsoft. Does the note appear?
 3. Add a stock to `FAKE_DB` for `'adi'` and see it appear in Step 5.
 4. In Step 6, change the trigger to `('messages', 20)`. Does the count still drop?
+
+---
+
+## Lesson 7: The final app
+
+Run it: `python run.py`. Code: `run.py` (the terminal screen) and `stock_advisor/advisor.py` (the advisor).
+
+### What it combines
+
+| From | What the app does with it |
+|------|---------------------------|
+| Lesson 2 | Real stock data tools |
+| Lesson 3 | One memory thread per session, so follow-up questions work |
+| Lesson 4 | Pauses before `buy_stock`, and you approve, edit or reject |
+| Lesson 5 | A researcher sub-agent for deep research, and a reviewer that fact-checks every answer that used tools (and asks for one rewrite if it fails) |
+| Lesson 6 | Your `my_profile.md`, the signed-in user, a pretend portfolio, and summarising long chats |
+
+```
+You (terminal) -> run.py -> Session.say()
+                              |
+                              v
+                    Advisor agent  (system prompt = rules + your profile, read fresh each call)
+                      |-> search_ticker, get_snapshot     quick prices
+                      |-> research_company                deep research (researcher + news checker)
+                      |-> calculate_shares                all money math
+                      |-> get_portfolio                   what you already own
+                      '-> buy_stock  --> PAUSE --> you: approve / edit / reject
+                              |
+                              v
+                    Reviewer checks the answer against the tool results
+                    (one rewrite if it finds unsupported claims) -> shown with a fact-check line
+```
+
+`Session.say(text, decide)` holds all the logic and takes the decision-maker as a plain function. The terminal passes a function that asks you. A test can pass one that answers automatically. The screen and the logic are separate.
+
+### Using it
+
+```
+python run.py              # you are the pretend user 'adi'
+python run.py --user sam   # a different pretend user, with different holdings
+```
+
+Commands: `/profile` shows the profile in use, `/orders` shows simulated orders, `/help`, `/quit`. Anything else is a question.
+
+### Test checklist
+
+Run these in order in one session. Each tests a different part. A full session uses many tokens, so do not repeat them all in one day (Groq free tier: 200,000 tokens per day).
+
+| # | Type this | You should see |
+|---|-----------|----------------|
+| 1 | `How is Apple priced right now?` | A price, then `[fact check: passed]` |
+| 2 | `How many Apple shares can I afford this month?` | A number using the budget from your profile, which you did not type |
+| 3 | `How is Tesla doing right now?` | Starts with "Note: Tesla is on your do-not-suggest list." |
+| 4 | `What is Apple's dividend yield?` | "no data", not a made-up number |
+| 5 | `Research Microsoft for me and tell me if it fits my profile.` | A report with exact headlines and a fit section |
+| 6 | `Buy 3 Apple shares.` then `y` | The approval screen, then an order. Check `/orders` |
+| 7 | `Buy 10 Microsoft shares.` then `e` then `2` | Order is for 2 shares, not 10 |
+| 8 | `Buy 3 Nvidia shares.` then `n` then a reason | No order placed. Check `/orders` |
+| 9 | `What do I own already?` then run again with `--user sam` | Different holdings for each user |
+| 10 | Edit `my_profile.md` (change the budget), then repeat #2 | The new budget is used, with no restart |
+
+### What I saw when I ran it
+
+| Test | Result |
+|------|--------|
+| Quick price | Correct, fact check passed, 4 seconds |
+| "Afford this month" with no budget typed | 13 shares for $4,661.02, from the $5,000 profile budget |
+| Do-not-suggest stock | Began with the note, then answered |
+| Dividend yield | "No data", no invention |
+| Research a company | Profile used, headlines quoted exactly, fact check passed (55 seconds) |
+| Buy, approve | Order placed for the agent's share count |
+| Buy, edit 10 to 2 | Order placed for 2 |
+| Buy, reject (earlier run) | No order placed; the agent said you chose not to proceed |
+| Buy after the budget was already spent | The agent refused, citing the profile budget |
+| Different users | Each saw their own holdings |
+
+### Bugs the test found
+
+1. **The agent asked for confirmation in chat** instead of going to the approval screen. The cause was my own sample profile line "Never place an order without asking me first", which the agent obeyed. The approval screen already guarantees that. Fix: say so in the profile line and in the rules, and tell the agent never to ask in chat.
+2. **An invalid choice at the approval prompt gave no message.** Now it says "Please type y, e or n."
+3. **An edit can break the budget.** Editing 10 Microsoft shares to 2 placed a $985.70 order when only $338.98 of the budget remained. The agent noticed only afterwards. Edits are not checked. The approval screen now shows the running total for the session, so you see the effect before you approve. It is a visible warning, not a lock.
+
+### Limits you should know
+
+- **Some turns are slow (15 to 70 seconds).** One turn makes several model calls, and Groq's free tier allows about 8,000 tokens per minute, so calls wait for room. This is most likely a throttle, not slow code. I did not measure it exactly.
+- **The reviewer misses soft claims.** In the Microsoft research answer it passed "stable cash flow" and "diversified business reduces volatility". No tool returned either fact. It catches specific numbers well and general-sounding claims badly.
+- **Budget tracking relies on the agent.** Nothing in the code adds up your spending. The agent did it correctly here, but a language model is not a ledger. A real app would track spending in code.
+- **Everything is simulated.** Orders go in a Python list. Memory and the portfolio disappear when you quit.
+
+### Ideas for what to build next
+
+- Check the budget in code before `buy_stock` runs, instead of trusting the agent.
+- Save orders and memory to a file or SQLite so they survive a restart.
+- Give the news checker and reviewer a second, smaller model with its own rate limit.
+- Make the reviewer stricter about general claims, and test that it does not start flagging good answers.
 
 ---
 

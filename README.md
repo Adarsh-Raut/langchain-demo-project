@@ -35,7 +35,7 @@ Everything runs in the terminal and in notebooks. There is no website, no databa
 | 4 | Human-in-the-loop approval | `notebooks/04_human_in_the_loop.ipynb` | Done |
 | 5 | Sub-agents: news checker, researcher, reviewer | `notebooks/05_sub_agents.ipynb` | Done |
 | 6 | Context: profile file, who is asking, long chats | `notebooks/06_context.ipynb` | Done |
-| 7 | Final terminal app | `stock_advisor/` | Planned |
+| 7 | Final terminal app | `run.py` | Done |
 
 The full written lessons are in [`langchain.md`](langchain.md). Read a lesson there, then run the matching notebook.
 
@@ -103,6 +103,26 @@ python -m ipykernel install --user --name langchain-learn --display-name "LangCh
 
 ---
 
+## Run the advisor
+
+```bash
+source .venv/bin/activate
+python run.py              # you are the pretend user 'adi'
+python run.py --user sam   # a different pretend user
+```
+
+Type questions as the user. Examples:
+
+```
+You: Research Apple for me and tell me if it fits my profile.
+You: How many Microsoft shares can I afford this month?
+You: Buy 3 Apple shares.          <- the advisor pauses and asks you: approve, edit or reject
+```
+
+Commands: `/profile`, `/orders`, `/help`, `/quit`. Orders are simulated: nothing real is bought. A step-by-step test checklist is in `langchain.md`, Lesson 7.
+
+---
+
 ## How to use the notebooks
 
 ### In VS Code
@@ -134,6 +154,7 @@ Then open a notebook and choose the **LangChain Learn** kernel.
 ```
 langchain-demo-project/
 ├── README.md              This file
+├── run.py                 The finished advisor, run in the terminal
 ├── langchain.md           The written lessons (read these alongside the notebooks)
 ├── requirements.txt       Python packages, with exact versions
 ├── .env.example           Template for your API key
@@ -151,7 +172,8 @@ langchain-demo-project/
     ├── __init__.py
     ├── tools.py           The stock tools, shared by every notebook
     ├── agents.py          The sub-agents (news checker, researcher, reviewer)
-    └── context.py         The profile prompt, user context and a pretend portfolio backend
+    ├── context.py         The profile prompt, user context and a pretend portfolio backend
+    └── advisor.py         The finished advisor: every lesson combined
 ```
 
 ### The sub-agents (`stock_advisor/agents.py`)
@@ -212,6 +234,8 @@ langchain-demo-project/
 - **Free-tier token limits.** The full sub-agent notebook uses a lot of tokens. Plan for about a few full runs per day.
 - **Edits are not checked.** If you edit an order to more shares than your budget, it still goes through. Budget checks are an exercise in Lesson 4.
 - **Memory is temporary.** `InMemorySaver` is lost when the notebook restarts.
+- **Edits to an order are not checked against your budget.** The approval screen shows a running total, but nothing blocks you.
+- **Answers can be slow.** Several model calls per question plus Groq's free-tier token limit means 15 to 70 seconds is normal.
 - **The portfolio is pretend.** `get_portfolio` reads a Python dictionary, not a database.
 - **Profile rules are requests, not locks.** The agent follows them because the prompt says to, and a prompt can be misread.
 - **Data is unofficial.** `yfinance` is fine for learning, not for production.

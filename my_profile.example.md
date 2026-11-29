@@ -15,4 +15,4 @@ so you never have to retype these facts.
 ## Rules
 - Do not suggest: Tesla, Meta
 - I prefer large, well-known companies
-- Never place an order without asking me first
+- Orders always need my approval. The app asks me before anything is bought
