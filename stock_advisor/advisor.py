@@ -16,7 +16,7 @@ from langchain.agents.middleware import (
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from stock_advisor import context
+from stock_advisor import context, storage
 from stock_advisor.agents import EVIDENCE, MODEL, research_company, review
 from stock_advisor.context import UserContext, get_budget, get_portfolio, load_profile
 from stock_advisor.tools import ORDERS, buy_stock, calculate_shares, get_snapshot, search_ticker
@@ -67,10 +67,10 @@ def estimate_order(args: dict, tries: int = 3) -> tuple[float, float]:
     raise RuntimeError(f"no price for {args['ticker']}") from last_error
 
 
-def check_order(args: dict) -> dict:
+def check_order(args: dict, user_id: str) -> dict:
     """Judge an order in plain code, with no language model involved. The budget comes from the profile."""
     budget = get_budget()
-    spent = sum(o["total"] for o in ORDERS)
+    spent = storage.spent_this_month(user_id)
     try:
         price, total = estimate_order(args)
     except RuntimeError:

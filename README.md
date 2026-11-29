@@ -120,7 +120,7 @@ You: Buy 3 Apple shares.          <- the advisor pauses and asks you: approve, e
                                      (orders over your budget are blocked unless you type 'override')
 ```
 
-Commands: `/profile`, `/orders`, `/help`, `/quit`. Orders are simulated: nothing real is bought. A step-by-step test checklist is in `langchain.md`, Lesson 7.
+Commands: `/profile`, `/orders` (this month's orders, saved between runs), `/help`, `/quit`. Orders are simulated: nothing real is bought. A step-by-step test checklist is in `langchain.md`, Lesson 7.
 
 ---
 
@@ -162,6 +162,7 @@ langchain-demo-project/
 ├── .env                   Your real key (you create it; it is never uploaded)
 ├── my_profile.example.md  Template for your investing profile
 ├── my_profile.md          Your real profile (you create it; it is never uploaded)
+├── data/advisor.db        Your saved orders (created on first order; never uploaded)
 ├── notebooks/
 │   ├── 01_basics.ipynb    Models, messages, tools, first agent
 │   ├── 02_tools.ipynb     Real stock tools and the tool chain
@@ -174,7 +175,8 @@ langchain-demo-project/
     ├── tools.py           The stock tools, shared by every notebook
     ├── agents.py          The sub-agents (news checker, researcher, reviewer)
     ├── context.py         The profile prompt, user context and a pretend portfolio backend
-    └── advisor.py         The finished advisor: every lesson combined
+    ├── advisor.py         The finished advisor: every lesson combined
+    └── storage.py         Saves orders in a SQLite file (data/advisor.db)
 ```
 
 ### The sub-agents (`stock_advisor/agents.py`)
@@ -235,7 +237,8 @@ langchain-demo-project/
 - **Free-tier token limits.** The full sub-agent notebook uses a lot of tokens. Plan for about a few full runs per day.
 - **Edits are not checked.** If you edit an order to more shares than your budget, it still goes through. Budget checks are an exercise in Lesson 4.
 - **Memory is temporary.** `InMemorySaver` is lost when the notebook restarts.
-- **The budget guard is basic.** Orders over your profile budget are blocked unless you type `override`. It treats one session as one month, and orders are not saved between runs.
+- **The budget guard is basic.** Orders over this calendar month's budget are blocked unless you type `override`. It reads the first profile line with the word "budget" and a `$` amount.
+- **Only orders are saved** (in `data/advisor.db`, never uploaded). Chat memory is lost when you quit. To reset your spending, quit and delete `data/advisor.db`.
 - **Answers can be slow.** Several model calls per question plus Groq's free-tier token limit means 15 to 70 seconds is normal.
 - **The portfolio is pretend.** `get_portfolio` reads a Python dictionary, not a database.
 - **Profile rules are requests, not locks.** The agent follows them because the prompt says to, and a prompt can be misread.

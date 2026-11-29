@@ -537,6 +537,20 @@ python run.py --user sam   # a different pretend user, with different holdings
 
 Commands: `/profile` shows the profile in use, `/orders` shows simulated orders, `/help`, `/quit`. Anything else is a question.
 
+### Saved orders and the monthly budget
+
+Orders are now saved in a **SQLite** database, a database that lives in one file (`data/advisor.db`) and needs no server. The file is listed in `.gitignore`, so your orders are never uploaded.
+
+- `stock_advisor/storage.py` has three small functions: `save_order`, `orders_this_month` and `spent_this_month`.
+- `buy_stock` saves each order after you approve it. It finds out *who* is buying from the same `runtime.context` that `get_portfolio` uses (Lesson 6). The notebooks pass no user, so they save nothing.
+- The budget now means **this calendar month**, across all your runs. An order from January does not count against a November budget.
+- `/orders` lists this month's orders from the file, with the total and what is left.
+- Each user's orders are kept separate (`adi` and `sam`).
+
+Tests with no model calls: save and read back; two users stay separate; an old-month order is ignored; the budget check counts saved orders. Then a real two-process test: run 1 bought 3 Apple shares and quit. Run 2 was a brand new process. It listed the Apple order, and it blocked 10 Microsoft shares as `OVER BUDGET by $1,004.12` using the saved spending. Lesson 4's notebook flow still works and writes nothing.
+
+To start over, quit the app and delete `data/advisor.db`.
+
 ### Test checklist
 
 Run these in order in one session. Each tests a different part. A full session uses many tokens, so do not repeat them all in one day (Groq free tier: 200,000 tokens per day).
@@ -553,6 +567,8 @@ Run these in order in one session. Each tests a different part. A full session u
 | 8 | `Buy 3 Nvidia shares.` then `n` then a reason | No order placed. Check `/orders`. Also try `override` once on an over-budget order to see it allowed on purpose |
 | 9 | `What do I own already?` then run again with `--user sam` | Different holdings for each user |
 | 10 | Edit `my_profile.md` (change the budget), then repeat #2 | The new budget is used, with no restart |
+| 11 | `/quit`, start `python run.py` again, then `/orders` | Your earlier orders are still listed, with the total and what is left of the month's budget |
+| 12 | Try `Buy 10 Microsoft shares.` in the new run | The budget guard counts the orders from the **earlier run** |
 
 ### What I saw when I ran it
 
@@ -594,13 +610,13 @@ Tests with no model calls: within budget approves with `y`; over budget blocks `
 
 - **Some turns are slow (15 to 70 seconds).** One turn makes several model calls, and Groq's free tier allows about 8,000 tokens per minute, so calls wait for room. This is most likely a throttle, not slow code. I did not measure it exactly.
 - **The reviewer misses soft claims.** In the Microsoft research answer it passed "stable cash flow" and "diversified business reduces volatility". No tool returned either fact. It catches specific numbers well and general-sounding claims badly.
-- **The budget guard is simple.** It reads the first profile line that says "budget" with a dollar amount, and treats one session as one month. Orders are not saved, so quitting and restarting starts spending at zero again. A real app would store orders and know the calendar month.
+- **The budget guard is simple.** It reads the first profile line that says "budget" with a dollar amount. If you reword that line so it has no `$` amount, the guard cannot check anything and says "No budget found".
 - **`override` is a deliberate way around it.** That is on purpose, but it means the guard stops mistakes, not decisions.
-- **Everything is simulated.** Orders go in a Python list. Memory and the portfolio disappear when you quit.
+- **Only orders are saved.** The chat memory still disappears when you quit, and the portfolio (`get_portfolio`) is still a Python dictionary. Orders you place do not change that portfolio.
 
 ### Ideas for what to build next
 
-- Save orders and memory to a file or SQLite so they survive a restart, which also makes the monthly budget real.
+- Save the chat memory too (LangGraph has a SQLite checkpointer), and let placed orders update the portfolio.
 - Give the news checker and reviewer a second, smaller model with its own rate limit.
 - Make the reviewer stricter about general claims, and test that it does not start flagging good answers.
 

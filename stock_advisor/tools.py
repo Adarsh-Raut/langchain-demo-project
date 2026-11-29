@@ -1,6 +1,8 @@
 """Stock research tools shared by the notebooks and the final project."""
 import yfinance as yf
-from langchain.tools import tool
+from langchain.tools import ToolRuntime, tool
+
+from stock_advisor import storage
 
 
 @tool
@@ -77,12 +79,15 @@ ORDERS: list[dict] = []
 
 
 @tool
-def buy_stock(ticker: str, shares: int) -> str:
+def buy_stock(ticker: str, shares: int, runtime: ToolRuntime) -> str:
     """Place an order to buy whole shares of a stock at the current market price.
     Only call this after the user has said they want to buy."""
     price = yf.Ticker(ticker).fast_info["last_price"]
     order = {"ticker": ticker, "shares": shares, "price": round(price, 2), "total": round(price * shares, 2)}
-    ORDERS.append(order)
+    ORDERS.append(order)                                   # this session's orders
+    user_id = getattr(runtime.context, "user_id", None)    # the notebooks pass no user, so they save nothing
+    if user_id:
+        storage.save_order(user_id, order)                 # saved to the database file
     return f"ORDER PLACED (simulated): bought {shares} shares of {ticker} at ${price:.2f}, total ${price * shares:.2f}."
 
 
