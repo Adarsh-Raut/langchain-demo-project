@@ -1,4 +1,5 @@
 """Context: facts about the user that the agent should know without being told every time."""
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,16 @@ def load_profile() -> str:
         if path.exists():
             return path.read_text()
     return "(No profile file found.)"
+
+
+def get_budget() -> float | None:
+    """Read the budget in dollars from the profile: the first line that says 'budget' and has a $ amount."""
+    for line in load_profile().splitlines():
+        if "budget" in line.lower():
+            match = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", line)
+            if match:
+                return float(match.group(1).replace(",", ""))
+    return None
 
 
 @dynamic_prompt

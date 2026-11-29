@@ -4,6 +4,7 @@ Lesson 2  real stock tools            Lesson 5  researcher + fact-checking revie
 Lesson 3  memory (checkpointer)       Lesson 6  profile file, user context, summarising
 Lesson 4  human approval before buying
 """
+import time
 import uuid
 from collections.abc import Callable
 
@@ -17,7 +18,7 @@ from langgraph.types import Command
 
 from stock_advisor import context
 from stock_advisor.agents import EVIDENCE, MODEL, research_company, review
-from stock_advisor.context import UserContext, get_portfolio, load_profile
+from stock_advisor.context import UserContext, get_budget, get_portfolio, load_profile
 from stock_advisor.tools import ORDERS, buy_stock, calculate_shares, get_snapshot, search_ticker
 
 RULES = (
@@ -52,10 +53,32 @@ def build_advisor():
     )
 
 
-def estimate_order(args: dict) -> tuple[float, float]:
-    """(price per share, estimated total) for an order the agent wants to place."""
-    price = yf.Ticker(args["ticker"]).fast_info["last_price"]
-    return price, price * args["shares"]
+def estimate_order(args: dict, tries: int = 3) -> tuple[float, float]:
+    """(price per share, estimated total). The price service fails now and then, so retry a few times."""
+    last_error = None
+    for attempt in range(tries):
+        try:
+            price = yf.Ticker(args["ticker"]).fast_info["last_price"]
+            if price and price > 0:
+                return price, price * args["shares"]
+        except Exception as err:
+            last_error = err
+        time.sleep(1 + attempt)
+    raise RuntimeError(f"no price for {args['ticker']}") from last_error
+
+
+def check_order(args: dict) -> dict:
+    """Judge an order in plain code, with no language model involved. The budget comes from the profile."""
+    budget = get_budget()
+    spent = sum(o["total"] for o in ORDERS)
+    try:
+        price, total = estimate_order(args)
+    except RuntimeError:
+        return {"known": False, "budget": budget, "spent": spent}
+    left = None if budget is None else budget - spent
+    over_by = 0.0 if left is None else max(0.0, total - left)
+    return {"known": True, "price": price, "total": total, "budget": budget, "spent": spent,
+            "left": left, "over_by": over_by}
 
 
 class Session:

@@ -549,8 +549,8 @@ Run these in order in one session. Each tests a different part. A full session u
 | 4 | `What is Apple's dividend yield?` | "no data", not a made-up number |
 | 5 | `Research Microsoft for me and tell me if it fits my profile.` | A report with exact headlines and a fit section |
 | 6 | `Buy 3 Apple shares.` then `y` | The approval screen, then an order. Check `/orders` |
-| 7 | `Buy 10 Microsoft shares.` then `e` then `2` | Order is for 2 shares, not 10 |
-| 8 | `Buy 3 Nvidia shares.` then `n` then a reason | No order placed. Check `/orders` |
+| 7 | `Buy 10 Microsoft shares.` then `y` (blocked), then `e`, `2`, `y` | `OVER BUDGET` screen. A plain `y` is refused. After the edit the screen shows the new cost, and `y` places an order for **2** shares |
+| 8 | `Buy 3 Nvidia shares.` then `n` then a reason | No order placed. Check `/orders`. Also try `override` once on an over-budget order to see it allowed on purpose |
 | 9 | `What do I own already?` then run again with `--user sam` | Different holdings for each user |
 | 10 | Edit `my_profile.md` (change the budget), then repeat #2 | The new budget is used, with no restart |
 
@@ -573,19 +573,34 @@ Run these in order in one session. Each tests a different part. A full session u
 
 1. **The agent asked for confirmation in chat** instead of going to the approval screen. The cause was my own sample profile line "Never place an order without asking me first", which the agent obeyed. The approval screen already guarantees that. Fix: say so in the profile line and in the rules, and tell the agent never to ask in chat.
 2. **An invalid choice at the approval prompt gave no message.** Now it says "Please type y, e or n."
-3. **An edit can break the budget.** Editing 10 Microsoft shares to 2 placed a $985.70 order when only $338.98 of the budget remained. The agent noticed only afterwards. Edits are not checked. The approval screen now shows the running total for the session, so you see the effect before you approve. It is a visible warning, not a lock.
+3. **The budget was not enforced.** (Found in my own run, then confirmed by yours.) In your session you approved Apple 3 + Microsoft 10 + Nvidia 3 and spent **$6,455.59 of a $5,000 budget**. Nothing stopped you and nothing said "over budget". The approval screen showed a running total but did not know the budget, and the agent sometimes refuses over-budget orders and sometimes does not. That is the limit of leaving arithmetic and rules to a language model.
+4. **The cost lines vanished at the worst moment.** For Nvidia the price lookup failed for a moment (`possibly delisted; no price data found`), and the app silently dropped the cost lines while you were already over budget. A safety display must not fail quietly.
+
+### The fix: budget checks in plain code
+
+`get_budget()` reads the budget from your profile. `check_order()` works out the cost and what is left, with no language model involved. The approval screen now:
+- shows `Budget | already ordered | left`
+- prints `!! OVER BUDGET by $X !!` when the order is too big
+- **blocks a plain `y`** on an over-budget order. You can edit it, reject it, or type `override` on purpose
+- after an edit, shows the new cost and asks again
+- retries the price lookup three times, and if it still fails shows `COST UNKNOWN` and requires `override` as well
+- prints `[spent $X of $Y budget]` after every order
+
+Tests with no model calls: within budget approves with `y`; over budget blocks `y`; edit to 2 recalculates and then approves; `override` approves; unknown cost blocks `y`. A real run of the exact sequence that failed (Apple 3, then Microsoft 10) ended with Apple 3 and Microsoft **2**, $2,061.32 spent.
+
+**Lesson:** a language model is good for judgement and language. Anything that must always hold, like a budget, belongs in code that cannot be talked out of it.
 
 ### Limits you should know
 
 - **Some turns are slow (15 to 70 seconds).** One turn makes several model calls, and Groq's free tier allows about 8,000 tokens per minute, so calls wait for room. This is most likely a throttle, not slow code. I did not measure it exactly.
 - **The reviewer misses soft claims.** In the Microsoft research answer it passed "stable cash flow" and "diversified business reduces volatility". No tool returned either fact. It catches specific numbers well and general-sounding claims badly.
-- **Budget tracking relies on the agent.** Nothing in the code adds up your spending. The agent did it correctly here, but a language model is not a ledger. A real app would track spending in code.
+- **The budget guard is simple.** It reads the first profile line that says "budget" with a dollar amount, and treats one session as one month. Orders are not saved, so quitting and restarting starts spending at zero again. A real app would store orders and know the calendar month.
+- **`override` is a deliberate way around it.** That is on purpose, but it means the guard stops mistakes, not decisions.
 - **Everything is simulated.** Orders go in a Python list. Memory and the portfolio disappear when you quit.
 
 ### Ideas for what to build next
 
-- Check the budget in code before `buy_stock` runs, instead of trusting the agent.
-- Save orders and memory to a file or SQLite so they survive a restart.
+- Save orders and memory to a file or SQLite so they survive a restart, which also makes the monthly budget real.
 - Give the news checker and reviewer a second, smaller model with its own rate limit.
 - Make the reviewer stricter about general claims, and test that it does not start flagging good answers.
 

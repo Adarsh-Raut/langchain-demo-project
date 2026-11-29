@@ -7,8 +7,8 @@ import argparse
 import sys
 import time
 
-from stock_advisor.advisor import Session, estimate_order
-from stock_advisor.context import FAKE_DB, PROFILE_PATH, load_profile
+from stock_advisor.advisor import Session, check_order
+from stock_advisor.context import FAKE_DB, PROFILE_PATH, get_budget, load_profile
 from stock_advisor.tools import ORDERS
 
 HELP = """Commands:
@@ -23,35 +23,47 @@ Anything else is a question for the advisor, for example:
 
 
 def ask_decision(request: dict) -> dict:
-    """The human-in-the-loop moment: show the order, let the user approve, edit or reject it."""
-    args = request["args"]
-    print("\n" + "=" * 60)
-    print("  APPROVAL NEEDED. Nothing has been bought yet.")
-    print(f"  The advisor wants to buy {args['shares']} share(s) of {args['ticker']}")
-    try:
-        price, total = estimate_order(args)
-        print(f"  Estimated cost: ${total:,.2f}  (at ${price:,.2f} per share)")
-        spent = sum(o["total"] for o in ORDERS)
-        if spent:
-            print(f"  Already ordered this session: ${spent:,.2f}  ->  total would be ${spent + total:,.2f}")
-        print("  Check this against your budget. Edits are not checked for you.")
-    except Exception:
-        print("  (Could not fetch a price estimate.)")
-    print("=" * 60)
+    """The human-in-the-loop moment: show the order, let the user approve, edit or reject it.
+    The budget is checked here, in plain code. An order over budget (or with an unknown cost)
+    cannot be approved with a simple 'y'. You have to type 'override' on purpose."""
+    args = dict(request["args"])
     while True:
-        choice = input("  [y] approve   [e] edit shares   [n] reject  > ").strip().lower()
-        if choice == "y":
-            return {"type": "approve"}
+        check = check_order(args)
+        risky = (not check["known"]) or check["over_by"] > 0
+        print("\n" + "=" * 64)
+        print("  APPROVAL NEEDED. Nothing has been bought yet.")
+        print(f"  The advisor wants to buy {args['shares']} share(s) of {args['ticker']}")
+        if check["known"]:
+            print(f"  Estimated cost: ${check['total']:,.2f}  (at ${check['price']:,.2f} per share)")
+        else:
+            print("  !! COST UNKNOWN: the price lookup failed. You cannot check your budget. !!")
+        if check["budget"] is not None:
+            left = check["budget"] - check["spent"]
+            print(f"  Budget ${check['budget']:,.2f}  |  already ordered ${check['spent']:,.2f}  |  left ${left:,.2f}")
+        else:
+            print("  (No budget found in my_profile.md, so the budget cannot be checked.)")
+        if check["known"] and check["over_by"] > 0:
+            print(f"  !! OVER BUDGET by ${check['over_by']:,.2f} !!")
+        print("=" * 64)
+        options = "  [e] edit shares   [n] reject   [override] approve anyway  > " if risky \
+            else "  [y] approve   [e] edit shares   [n] reject  > "
+        choice = input(options).strip().lower()
+        if (choice == "y" and not risky) or (choice == "override" and risky):
+            if args == request["args"]:
+                return {"type": "approve"}
+            return {"type": "edit", "edited_action": {"name": "buy_stock", "args": args}}   # you changed the shares
         if choice == "e":
             raw = input("  New number of shares > ").strip()
             if raw.isdigit() and int(raw) > 0:
-                return {"type": "edit", "edited_action": {"name": "buy_stock",
-                        "args": {"ticker": args["ticker"], "shares": int(raw)}}}
-            print("  Please enter a whole number above 0.")
+                args["shares"] = int(raw)          # show the new cost and ask again
+            else:
+                print("  Please enter a whole number above 0.")
         elif choice == "n":
             return {"type": "reject", "message": input("  Reason (optional) > ").strip() or "The user said no."}
+        elif choice == "y" and risky:
+            print("  Blocked: this order is over budget or its cost is unknown. Edit it, reject it, or type 'override'.")
         else:
-            print("  Please type y, e or n.")
+            print("  Please type " + ("e, n or override." if risky else "y, e or n."))
 
 
 def show_review(outcome: dict) -> None:
@@ -91,7 +103,7 @@ def main() -> None:
         elif text == "/orders":
             print(session.orders or "No orders yet.")
         else:
-            start = time.time()
+            start, orders_before = time.time(), len(ORDERS)
             try:
                 outcome = session.say(text, decide=ask_decision)
             except Exception as err:                      # keep the app alive if a service fails
@@ -99,6 +111,9 @@ def main() -> None:
                 continue
             print("\nAdvisor:\n" + outcome["answer"])
             show_review(outcome)
+            if len(ORDERS) > orders_before and get_budget() is not None:
+                spent = sum(o["total"] for o in ORDERS)
+                print(f"\n  [spent ${spent:,.2f} of ${get_budget():,.2f} budget]")
             print(f"\n  ({time.time() - start:.0f}s)")
 
     print("\nOrders placed this session:", session.orders or "none")

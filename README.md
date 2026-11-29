@@ -117,6 +117,7 @@ Type questions as the user. Examples:
 You: Research Apple for me and tell me if it fits my profile.
 You: How many Microsoft shares can I afford this month?
 You: Buy 3 Apple shares.          <- the advisor pauses and asks you: approve, edit or reject
+                                     (orders over your budget are blocked unless you type 'override')
 ```
 
 Commands: `/profile`, `/orders`, `/help`, `/quit`. Orders are simulated: nothing real is bought. A step-by-step test checklist is in `langchain.md`, Lesson 7.
@@ -234,7 +235,7 @@ langchain-demo-project/
 - **Free-tier token limits.** The full sub-agent notebook uses a lot of tokens. Plan for about a few full runs per day.
 - **Edits are not checked.** If you edit an order to more shares than your budget, it still goes through. Budget checks are an exercise in Lesson 4.
 - **Memory is temporary.** `InMemorySaver` is lost when the notebook restarts.
-- **Edits to an order are not checked against your budget.** The approval screen shows a running total, but nothing blocks you.
+- **The budget guard is basic.** Orders over your profile budget are blocked unless you type `override`. It treats one session as one month, and orders are not saved between runs.
 - **Answers can be slow.** Several model calls per question plus Groq's free-tier token limit means 15 to 70 seconds is normal.
 - **The portfolio is pretend.** `get_portfolio` reads a Python dictionary, not a database.
 - **Profile rules are requests, not locks.** The agent follows them because the prompt says to, and a prompt can be misread.
