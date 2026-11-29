@@ -32,7 +32,7 @@ jupyter lab                        # opens the notebook interface in your browse
 | 3 | Memory | Making the agent remember a conversation | `03_memory.ipynb` |
 | 4 | Human-in-the-loop | Pausing the agent so a person can approve an action | `04_human_in_the_loop.ipynb` |
 | 5 | Sub-agents | One agent that hands tasks to other agents | `05_sub_agents.ipynb` |
-| 6 | Context | Giving the agent files and user details | *(next)* |
+| 6 | Context | Giving the agent files and user details | `06_context.ipynb` |
 | 7 | Final project | The stock advisor, run from the terminal | `stock_advisor/` |
 
 ---
@@ -388,7 +388,11 @@ The fix has three parts, all prompt changes:
 2. **Manager:** quote news exactly, and never say what it implies.
 3. **Reviewer:** a "NEWS RULE" that flags any description of a news item that adds meaning the headline does not state (words like "strong", "proactive", "reinforcing").
 
-Test so far: with the new rule the reviewer **failed the spun sentence 2 times out of 2**, naming the "proactive security patches" and "reinforcing its reputation" claims. **Still to do:** check that the reviewer still **passes** an answer that quotes the headlines fairly (so it has not become too strict), and run the full pipeline on the Microsoft question once. We stopped here because of the daily token limit, so this check is pending.
+Results after the fix:
+- **Reviewer on the spun sentence:** FAIL in 5 out of 5 runs, naming the "proactive security patches", "strong position in AI" and "reinforcing its reputation" claims.
+- **Reviewer on a fair answer that quotes the headlines:** PASS in 3 out of 3 runs, so it did not become too strict.
+- **Full Microsoft pipeline, 2 runs:** the answer quoted every headline word for word and added no description of them. The spin is gone.
+- **Still imperfect.** The reviewer gave different verdicts on two similar full answers: PASS once, and FAIL once on a closing line ("strong recent price gain... suggests relative resilience"), a mild reading of real numbers. And the news checker kept a borderline headline ("Intel Expands Foundry Deal With A Major Cloud Customer") as Microsoft news. Same input, different verdict: that is the nature of a language model.
 
 **Lesson:** a reviewer checks whether facts appear in the evidence. It does not automatically check whether you described a fact *fairly*. You have to tell it to look for that, and even then it is a language model, so it can still miss things.
 
@@ -398,6 +402,97 @@ Test so far: with the new rule the reviewer **failed the spun sentence 2 times o
 2. In Step 5, add a third planted claim to `bad` (for example, "Apple has no debt."). Does the reviewer catch it?
 3. Ask `ask_with_review` about **two** companies. How many times did the manager call `research_company`?
 4. Which would you prefer: a reviewer that sometimes flags good answers, or one that sometimes misses bad ones? Why?
+
+---
+
+## Lesson 6: Context
+
+Notebook: `notebooks/06_context.ipynb`. Code: `stock_advisor/context.py`.
+
+### The problem
+
+Until now you typed your budget and risk level into every question. A good advisor already knows you. **Context** is everything the agent knows when it answers. There are four kinds, and each goes in a different place:
+
+| Kind | Example | Where it lives |
+|------|---------|----------------|
+| The conversation | "What about Tesla?" | Messages, saved by the checkpointer (Lesson 3) |
+| A file | Your budget, risk level, rules | `my_profile.md` |
+| Who is asking | Which user is logged in | Passed in with each call (`context=`) |
+| A backend | Stocks you already own | A database, read by a tool |
+
+### The profile file
+
+`my_profile.md` is a plain text file with your budget, risk level and rules. It is listed in `.gitignore`, like `.env`, so your finances are never pushed to GitHub. `my_profile.example.md` is the template that *is* in git. Setup: `cp my_profile.example.md my_profile.md`.
+
+### Dynamic prompt
+
+A **dynamic prompt** is a function that runs before every model call and builds the system prompt.
+
+```python
+@dynamic_prompt
+def profile_prompt(request):
+    return BASE_PROMPT + "\n\nUSER PROFILE:\n" + load_profile()
+
+agent = create_agent(model=MODEL, tools=[...], middleware=[profile_prompt])
+```
+
+It reads the file **every time**, so editing `my_profile.md` takes effect on the next question with no restart.
+
+### Who is asking, and a pretend backend
+
+```python
+@dataclass
+class UserContext:
+    user_id: str
+
+@tool
+def get_portfolio(runtime: ToolRuntime[UserContext]) -> str:
+    holdings = FAKE_DB.get(runtime.context.user_id)
+    ...
+
+agent = create_agent(..., context_schema=UserContext)
+agent.invoke({...}, context=UserContext(user_id="adi"))
+```
+
+- `context=` is passed with each call. In a real app it comes from the login.
+- The tool reads `runtime.context`. **The model never sees the user id.** Only the tool does.
+- `FAKE_DB` is a Python dictionary standing in for a database. A real app would run an SQL query in the same place, and nothing else would change.
+
+### Long conversations
+
+With memory, every message is sent to the model on every turn. Long chats get slow, expensive, and eventually do not fit. `SummarizationMiddleware` replaces old messages with a short summary once a limit is passed:
+
+```python
+SummarizationMiddleware(model=MODEL, trigger=("messages", 6), keep=("messages", 2))
+```
+
+In the notebook the message count climbed to 6, dropped to 4 when the summary replaced the old messages, and the agent still answered "$5,000 budget, avoid Tesla" from the summary.
+
+### What we tested
+
+| Test | Result |
+|------|--------|
+| Apple question with no budget, no profile | The agent has to ask for the budget |
+| Same question with the profile | 13 shares for $4,661.02, from the $5,000 in the profile |
+| "How is Tesla doing?" (Tesla is on the do-not-suggest list) | Begins "Note: Tesla is on your do-not-suggest list." and then answers |
+| "Which growth stock should I look at?" | Did not suggest Tesla or Meta |
+| "What do I own?" as `adi` and as `sam` | Each user got their own holdings |
+| Six-message chat with summarising on | Message count dropped after the summary, the last answer was still correct |
+
+### Things to remember
+
+1. **Put each fact where it belongs.** Stable facts in a file, who is asking in the call, stored records in a backend, the conversation in messages.
+2. **A profile rule is a request, not a lock.** The first wording of the "do not suggest" rule made the agent refuse to discuss Tesla at all. The second answered but skipped the reminder. We rewrote the prompt until it behaved. Always test your rules.
+3. **Summaries lose detail.** Keep anything that must be exact, like the budget, in the profile file instead of trusting old chat.
+4. **Do not put secrets in the profile.** Its contents go to the model provider on every call.
+5. **Reading the whole file on each call works only for small files.** A big document would use too many tokens. You would search it and send only the relevant part.
+
+### Exercise
+
+1. Change the budget in `my_profile.md` to `$1,000`, save, and rerun the Step 3 question. Did the answer change with no restart?
+2. Add `Do not suggest: Microsoft` to the rules and ask about Microsoft. Does the note appear?
+3. Add a stock to `FAKE_DB` for `'adi'` and see it appear in Step 5.
+4. In Step 6, change the trigger to `('messages', 20)`. Does the count still drop?
 
 ---
 

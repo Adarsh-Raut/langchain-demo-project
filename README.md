@@ -34,7 +34,7 @@ Everything runs in the terminal and in notebooks. There is no website, no databa
 | 3 | Memory across messages | `notebooks/03_memory.ipynb` | Done |
 | 4 | Human-in-the-loop approval | `notebooks/04_human_in_the_loop.ipynb` | Done |
 | 5 | Sub-agents: news checker, researcher, reviewer | `notebooks/05_sub_agents.ipynb` | Done |
-| 6 | Context: files and user details | | Planned |
+| 6 | Context: profile file, who is asking, long chats | `notebooks/06_context.ipynb` | Done |
 | 7 | Final terminal app | `stock_advisor/` | Planned |
 
 The full written lessons are in [`langchain.md`](langchain.md). Read a lesson there, then run the matching notebook.
@@ -85,7 +85,15 @@ GROQ_API_KEY=gsk_your_real_key
 
 `.env` is listed in `.gitignore`, so your key is never uploaded to GitHub. Never put your key in `.env.example` or in any notebook.
 
-### 4. Register the notebook kernel
+### 4. Create your profile
+
+```bash
+cp my_profile.example.md my_profile.md
+```
+
+Open `my_profile.md` and edit your budget, risk level and rules. The advisor reads it on every question (Lesson 6). Like `.env`, it is never uploaded to GitHub.
+
+### 5. Register the notebook kernel
 
 This lets VS Code and JupyterLab find your environment:
 
@@ -130,16 +138,20 @@ langchain-demo-project/
 ├── requirements.txt       Python packages, with exact versions
 ├── .env.example           Template for your API key
 ├── .env                   Your real key (you create it; it is never uploaded)
+├── my_profile.example.md  Template for your investing profile
+├── my_profile.md          Your real profile (you create it; it is never uploaded)
 ├── notebooks/
 │   ├── 01_basics.ipynb    Models, messages, tools, first agent
 │   ├── 02_tools.ipynb     Real stock tools and the tool chain
 │   ├── 03_memory.ipynb    Memory with a checkpointer and thread ids
 │   ├── 04_human_in_the_loop.ipynb   Approve, edit or reject an order
-│   └── 05_sub_agents.ipynb          News checker, researcher and reviewer sub-agents
+│   ├── 05_sub_agents.ipynb          News checker, researcher and reviewer sub-agents
+│   └── 06_context.ipynb             Profile file, who is asking, long chats
 └── stock_advisor/
     ├── __init__.py
     ├── tools.py           The stock tools, shared by every notebook
-    └── agents.py          The sub-agents (news checker, researcher, reviewer)
+    ├── agents.py          The sub-agents (news checker, researcher, reviewer)
+    └── context.py         The profile prompt, user context and a pretend portfolio backend
 ```
 
 ### The sub-agents (`stock_advisor/agents.py`)
@@ -196,10 +208,12 @@ langchain-demo-project/
 
 - **The agent can state things no tool gave it.** Language models sometimes fill gaps from memory (for example a dividend yield or an "average P/E"). The system prompts ask for tool-only numbers and a reviewer sub-agent checks answers, which reduces this but does not remove it.
 - **News is checked, not perfect.** A sub-agent now removes off-topic headlines, but it is a language model and sometimes keeps a borderline one.
-- **The reviewer is a model too.** It catches most made-up claims but can miss mild embellishments, such as turning a negative headline into a positive description. A news rule was added to reduce this, and one check of it is still pending (see `langchain.md`, Lesson 5).
+- **The reviewer is a model too.** It catches most made-up claims, but it can miss mild embellishments and sometimes gives different verdicts on similar answers. A news rule was added after it let a negative headline pass as positive. Tests show it now catches that case (see `langchain.md`, Lesson 5).
 - **Free-tier token limits.** The full sub-agent notebook uses a lot of tokens. Plan for about a few full runs per day.
 - **Edits are not checked.** If you edit an order to more shares than your budget, it still goes through. Budget checks are an exercise in Lesson 4.
 - **Memory is temporary.** `InMemorySaver` is lost when the notebook restarts.
+- **The portfolio is pretend.** `get_portfolio` reads a Python dictionary, not a database.
+- **Profile rules are requests, not locks.** The agent follows them because the prompt says to, and a prompt can be misread.
 - **Data is unofficial.** `yfinance` is fine for learning, not for production.
 
 ---
